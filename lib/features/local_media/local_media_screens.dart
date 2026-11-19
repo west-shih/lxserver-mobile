@@ -222,10 +222,6 @@ void showFileDetails(BuildContext origin, AppController c, Song song) {
           shrinkWrap: true,
           padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
           children: [
-            const Text(
-              '专辑与曲目信息',
-              style: TextStyle(fontWeight: FontWeight.w700),
-            ),
             if (fields.isEmpty)
               const ListTile(
                 dense: true,
@@ -236,8 +232,20 @@ void showFileDetails(BuildContext origin, AppController c, Song song) {
               ListTile(
                 dense: true,
                 contentPadding: EdgeInsets.zero,
-                title: Text(field.key),
-                subtitle: Text(field.value),
+                title: Row(
+                  children: [
+                    Text(field.key),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        field.value,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: lxMuted),
+                      ),
+                    ),
+                  ],
+                ),
                 trailing: field.key == '专辑' && canOpenAlbum
                     ? const Icon(Icons.chevron_right_rounded)
                     : null,
@@ -267,7 +275,11 @@ void showFileDetails(BuildContext origin, AppController c, Song song) {
                 const Expanded(
                   child: Text(
                     'LXServer 文件状态',
-                    style: TextStyle(fontWeight: FontWeight.w700),
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w700,
+                      color: lxInk,
+                    ),
                   ),
                 ),
                 IconButton(

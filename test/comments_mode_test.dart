@@ -151,12 +151,26 @@ void main() {
     expect(find.text('信息'), findsOneWidget);
     expect(find.text('本机'), findsNothing);
     expect(find.text('服务器文件在网页端管理'), findsNothing);
-    expect(find.text('专辑与曲目信息'), findsOneWidget);
+    expect(find.text('专辑与曲目信息'), findsNothing);
     expect(find.text('Fixture album'), findsOneWidget);
     expect(find.text('03:45'), findsOneWidget);
     expect(find.text('歌曲 ID'), findsOneWidget);
     expect(find.text('not-playing'), findsOneWidget);
     expect(find.text('LXServer 文件状态'), findsOneWidget);
+    expect(
+      tester.widget<Text>(find.text('信息')).style,
+      tester.widget<Text>(find.text('LXServer 文件状态')).style,
+    );
+    for (final (label, value) in [
+      ('专辑', 'Fixture album'),
+      ('时长', '03:45'),
+      ('歌曲 ID', 'not-playing'),
+    ]) {
+      expect(
+        tester.getCenter(find.text(label)).dy,
+        tester.getCenter(find.text(value)).dy,
+      );
+    }
     expect(find.byIcon(Icons.download_rounded), findsNothing);
     await tester.pumpWidget(const SizedBox());
     c.dispose();
