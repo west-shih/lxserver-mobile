@@ -149,6 +149,14 @@ class _SongSingerState extends State<SongSinger> {
       style: widget.style,
     );
     if (!clickable) return text;
-    return InkWell(onTap: () => _open(controller, session, song), child: text);
+    return Align(
+      alignment: AlignmentDirectional.centerStart,
+      widthFactor: 1,
+      heightFactor: 1,
+      child: InkWell(
+        onTap: () => _open(controller, session, song),
+        child: text,
+      ),
+    );
   }
 }

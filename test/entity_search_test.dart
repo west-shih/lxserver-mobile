@@ -82,6 +82,7 @@ void main() {
         MaterialApp(
           home: Scaffold(
             body: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 for (final song in songs)
                   SongSinger(
@@ -98,6 +99,14 @@ void main() {
       await tester.tap(find.text('咪咕歌手'));
       await tester.pumpAndSettle();
       expect(detailIds, isEmpty);
+      final singerText = tester.getRect(find.text('网易歌手'));
+      final singerRow = tester.getRect(find.byType(SongSinger).first);
+      expect(singerText.right + 20, lessThan(singerRow.right));
+      await tester.tapAt(Offset(singerText.right + 20, singerText.center.dy));
+      await tester.pumpAndSettle();
+      expect(find.byType(EntityDetailScreen), findsNothing);
+      expect(detailIds, isEmpty);
+      expect(queries, isEmpty);
       await tester.tap(find.text('网易歌手'));
       await tester.pumpAndSettle();
       expect(find.byType(EntityDetailScreen), findsOneWidget);
