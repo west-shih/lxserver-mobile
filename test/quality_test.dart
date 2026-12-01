@@ -13,6 +13,49 @@ import 'package:lxserver_mobile/shared/music_badge.dart';
 import 'package:lxserver_mobile/shared/song_tile.dart';
 
 void main() {
+  test('Only the WY and TX mapped pair is grouped in the download picker', () {
+    final data = {
+      'types': [
+        {'type': 'flac24bit', 'size': '59.81 MB'},
+        {'type': 'hires', 'size': '59.81 MB'},
+      ],
+    };
+    expect(
+      QualityPolicy.hasSharedHiResMetadata(Song(data, MusicSource.wy)),
+      isTrue,
+    );
+    expect(
+      QualityPolicy.hasSharedHiResMetadata(Song(data, MusicSource.tx)),
+      isTrue,
+    );
+    expect(
+      QualityPolicy.hasSharedHiResMetadata(Song(data, MusicSource.kg)),
+      isFalse,
+    );
+  });
+
+  test(
+    'An explicit download quality only attempts the requested tier',
+    () async {
+      final attempted = <String>[];
+      await expectLater(
+        loadWithQualityFallback(
+          song: Song({
+            'types': ['320k', '128k'],
+          }, MusicSource.wy),
+          preference: '320k',
+          exactQuality: true,
+          resolve: (q) async => throw const ApiFailure('unavailable'),
+          load: (_) async => fail('Unavailable audio should not be loaded'),
+          isCurrent: () => true,
+          onAttempt: attempted.add,
+        ),
+        throwsA(isA<ApiFailure>()),
+      );
+      expect(attempted, ['320k']);
+    },
+  );
+
   testWidgets('Only labels containing Chinese receive baseline correction', (
     tester,
   ) async {

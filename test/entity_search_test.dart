@@ -860,7 +860,13 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('歌手详情'), findsOneWidget);
+      final heading = find.textContaining('歌手详情');
+      expect(heading, findsOneWidget);
+      final spans = tester.widget<Text>(heading).textSpan! as TextSpan;
+      expect(
+        spans.children!.whereType<WidgetSpan>().single.alignment,
+        PlaceholderAlignment.middle,
+      );
       expect(find.text('1019 歌曲'), findsOneWidget);
       expect(find.text('Hidden Alias'), findsOneWidget);
       expect(

@@ -25,6 +25,7 @@ class LocalAudio {
     required this.bytes,
     required this.used,
     this.reportedQuality,
+    this.audioPlatform,
     this.valid = true,
     String? storageId,
   }) : storageId = storageId ?? id;
@@ -33,6 +34,7 @@ class LocalAudio {
   Song song;
   final int bytes;
   final String? reportedQuality;
+  final MusicSource? audioPlatform;
   int used;
   bool valid;
   Map<String, dynamic> toJson() => {
@@ -41,6 +43,7 @@ class LocalAudio {
     'song': songSnapshotData(song),
     'quality': quality,
     'reported': reportedQuality,
+    'audioPlatform': audioPlatform?.name,
     'folder': folder,
     'ext': ext,
     'bytes': bytes,
@@ -58,6 +61,7 @@ class LocalAudio {
     bytes: v['bytes'] as int,
     used: v['used'] as int,
     reportedQuality: v['reported'] as String?,
+    audioPlatform: MusicSource.fromCode(v['audioPlatform']),
     valid: v['valid'] != false,
     storageId: v['storageId'] as String?,
   );
@@ -71,10 +75,12 @@ class DownloadJob {
     this.preference, {
     this.state = DownloadState.queued,
     this.replace = false,
+    this.exactQuality = false,
   });
   final String id, scope, preference;
   final Song song;
   final bool replace;
+  final bool exactQuality;
   DownloadState state;
   int received = 0;
   int? total;
@@ -89,6 +95,7 @@ class DownloadJob {
     'preference': preference,
     'state': state.name,
     'replace': replace,
+    'exactQuality': exactQuality,
   };
 }
 
@@ -337,6 +344,7 @@ class LocalMediaController extends ChangeNotifier {
               v['preference'] as String,
               state: DownloadState.paused,
               replace: v['replace'] == true,
+              exactQuality: v['exactQuality'] == true,
             );
             j.error = '上次任务已暂停，继续将重新下载本首';
             _jobs.add(j);
@@ -476,6 +484,7 @@ class LocalMediaController extends ChangeNotifier {
       _file(f).uri,
       quality,
       f.reportedQuality,
+      audioPlatform: f.audioPlatform,
       localFile: true,
       downloadedFile: f.folder == LocalLyricsKind.download.folder,
     );
@@ -588,6 +597,7 @@ class LocalMediaController extends ChangeNotifier {
       song: song,
       quality: r.requestedQuality,
       reportedQuality: r.reportedQuality,
+      audioPlatform: r.audioPlatform,
       folder: 'cache',
       ext: ext,
       bytes: t.received,
@@ -676,6 +686,7 @@ class LocalMediaController extends ChangeNotifier {
     Song song,
     String preference, {
     bool replace = false,
+    bool exactQuality = false,
   }) async {
     await activate(s);
     if (_root == null) throw const ApiFailure('本机存储不可用');
@@ -686,7 +697,16 @@ class LocalMediaController extends ChangeNotifier {
     if (_jobs.any((j) => j.id == id && j.state != DownloadState.completed)) {
       return;
     }
-    _jobs.add(DownloadJob(id, _scope, song, preference, replace: replace));
+    _jobs.add(
+      DownloadJob(
+        id,
+        _scope,
+        song,
+        preference,
+        replace: replace,
+        exactQuality: exactQuality,
+      ),
+    );
     _save();
     _notify();
     unawaited(_drain());
@@ -780,6 +800,7 @@ class LocalMediaController extends ChangeNotifier {
         preference: job.preference,
         localFirst: false,
         respectMetadata: !job.replace,
+        exactQuality: job.exactQuality,
         localFile: (q) =>
             job.replace ? Future.value(null) : localResource(s, job.song, q),
         serverCache: (q) => api.cachedPlayback(s, job.song, q),
@@ -832,6 +853,7 @@ class LocalMediaController extends ChangeNotifier {
                 song: job.song,
                 quality: r.requestedQuality,
                 reportedQuality: r.reportedQuality,
+                audioPlatform: r.audioPlatform,
                 folder: 'cache',
                 ext: ext,
                 bytes: playing.received,
@@ -857,6 +879,7 @@ class LocalMediaController extends ChangeNotifier {
               song: job.song,
               quality: r.requestedQuality,
               reportedQuality: existing.reportedQuality,
+              audioPlatform: existing.audioPlatform,
               folder: 'downloads',
               ext: existing.ext,
               bytes: existing.bytes,
@@ -906,6 +929,7 @@ class LocalMediaController extends ChangeNotifier {
             song: job.song,
             quality: r.requestedQuality,
             reportedQuality: r.reportedQuality,
+            audioPlatform: r.audioPlatform,
             folder: 'downloads',
             ext: ext,
             bytes: transfer.received,

@@ -21,30 +21,43 @@ String audioBytes(int bytes) => bytes >= 1024 * 1024 * 1024
     : '${(bytes / 1024).toStringAsFixed(0)} KB';
 
 void showDownloadQuality(BuildContext context, AppController c, Song song) {
-  final verified = [
-    ...c.serverFiles.folders(song).keys,
-    ...c.localMedia.folders(song).keys,
-  ];
-  final known = QualityPolicy.knownOptions(song, verified: verified);
+  final server = c.serverFiles.folders(song);
+  final local = c.localMedia.folders(song);
+  final verified = {...server.keys, ...local.keys};
+  final hiddenAlias = QualityPolicy.hasSharedHiResMetadata(song)
+      ? verified.contains('flac24bit') && !verified.contains('hires')
+            ? 'hires'
+            : 'flac24bit'
+      : null;
+  final known = QualityPolicy.knownOptions(
+    song,
+    verified: verified,
+  ).where((q) => q.id != hiddenAlias).toList();
   final unknown = QualityPolicy.unverifiedOptions(song, verified: verified);
   final options = [...known, ...unknown];
-  String? selected =
-      QualityPolicy.attempts(
-        song,
-        c.player.preferredQuality,
-      ).where((id) => options.any((q) => q.id == id)).firstOrNull ??
-      options.firstOrNull?.id;
+  final preferred = c.player.preferredQuality;
+  String? selected = hiddenAlias != null && preferred == hiddenAlias
+      ? (hiddenAlias == 'hires' ? 'flac24bit' : 'hires')
+      : QualityPolicy.attempts(
+              song,
+              c.player.preferredQuality,
+            ).where((id) => options.any((q) => q.id == id)).firstOrNull ??
+            options.firstOrNull?.id;
   showAppSheet<void>(
     context: context,
     builder: (sheet) => StatefulBuilder(
       builder: (sheet, update) {
         Widget option(AudioQuality q) {
-          final detail = QualityPolicy.optionDetail(q, song);
+          final details = [
+            ?QualityPolicy.optionDetail(q, song),
+            if (local.containsKey(q.id)) '本机已有文件',
+            if (server.containsKey(q.id)) '服务器已有文件',
+          ];
           return ListTile(
             key: ValueKey('download-quality-${q.id}'),
             selected: selected == q.id,
             title: Text(q.label),
-            subtitle: detail == null ? null : Text(detail),
+            subtitle: details.isEmpty ? null : Text(details.join(' · ')),
             trailing: selected == q.id
                 ? const Icon(Icons.check_rounded, color: lxGreen)
                 : null,
@@ -111,6 +124,7 @@ Future<void> downloadSong(
       song,
       quality ?? c.player.preferredQuality,
       replace: replace,
+      exactQuality: quality != null,
     );
     messenger.showSnackBar(const SnackBar(content: Text('已加入本机下载列表')));
   } on ApiFailure catch (e) {
@@ -305,10 +319,24 @@ void showFileDetails(BuildContext origin, AppController c, Song song) {
               ListTile(
                 dense: true,
                 contentPadding: EdgeInsets.zero,
-                title: Text(AudioQuality.labelOf(e.key)),
-                trailing: MusicBadge(
-                  e.value == 'music' ? '已下载' : '已缓存',
-                  tone: e.value == 'music' ? BadgeTone.blue : BadgeTone.green,
+                title: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        AudioQuality.labelOf(e.key),
+                        style: const TextStyle(
+                          leadingDistribution: TextLeadingDistribution.even,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    MusicBadge(
+                      e.value == 'music' ? '已下载' : '已缓存',
+                      tone: e.value == 'music'
+                          ? BadgeTone.blue
+                          : BadgeTone.green,
+                    ),
+                  ],
                 ),
               ),
           ],
@@ -392,9 +420,15 @@ class DownloadsScreen extends StatelessWidget {
                                   ),
                                   if (file.valid)
                                     MusicBadge(
-                                      AudioQuality.labelOf(
-                                        file.reportedQuality,
-                                      ),
+                                      [
+                                        AudioQuality.labelOf(
+                                          file.reportedQuality,
+                                        ),
+                                        if (file.audioPlatform
+                                            case final platform?
+                                            when platform != file.song.source)
+                                          platform.label,
+                                      ].join(' · '),
                                       tone: MusicBadge.quality(
                                         AudioQuality.labelOf(
                                           file.reportedQuality,

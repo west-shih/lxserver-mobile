@@ -485,21 +485,25 @@ class _EntityDetailScreenState extends State<EntityDetailScreen>
               const SizedBox(width: 8),
             ],
             titleSpacing: 0,
-            title: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  e.artist ? '歌手详情' : '专辑详情',
-                  style: const TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w700,
-                    height: 1.3,
-                    leadingDistribution: TextLeadingDistribution.even,
+            title: Text.rich(
+              TextSpan(
+                children: [
+                  TextSpan(text: e.artist ? '歌手详情' : '专辑详情'),
+                  WidgetSpan(
+                    alignment: PlaceholderAlignment.middle,
+                    child: Padding(
+                      padding: const EdgeInsets.only(left: 9),
+                      child: EntityBadge(source: e.source),
+                    ),
                   ),
-                ),
-                const SizedBox(width: 9),
-                EntityBadge(source: e.source),
-              ],
+                ],
+              ),
+              style: const TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w700,
+                height: 1.3,
+                leadingDistribution: TextLeadingDistribution.even,
+              ),
             ),
           ),
           body: SafeArea(

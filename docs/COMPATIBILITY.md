@@ -2,6 +2,8 @@
 
 ## 当前基线
 
+2026-12-01 部署只读核验：公开 `/js/config.js` 自报 v2.2.1 / buildHash `910898e`，完整部署 commit 未确认。网易《白沙之恋》搜索返回 `flac24bit` 和 `hires` 各 59.81 MB，与源码将同一个 `hr.size` 映射到两个档位一致。QQ《你不知道的事》搜索分别返回字符串 MID 和数值 songId，仅用 MID 请求 GET 歌词得到 HTTP 200。未登录时对网易样例进行精确 128k 缓存查询返回 `exists:false`。已登录缓存命中、在线解析与换源仍待验收，当前固定基线保留 v2.2.0。
+
 机器可读基线为 [upstream-baseline.json](upstream-baseline.json)，不是运行时版本检测结果。
 
 | 项目 | 已核实值 |

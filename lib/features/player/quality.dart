@@ -27,6 +27,7 @@ class AudioQuality {
 
 class QualityPolicy {
   static String? optionDetail(AudioQuality quality, Song? song) {
+    final size = song == null ? null : advertisedSize(song, quality.id);
     if (!const [
       '128k',
       '192k',
@@ -34,9 +35,8 @@ class QualityPolicy {
       'flac',
       'flac24bit',
     ].contains(quality.id)) {
-      return null;
+      return size;
     }
-    final size = song == null ? null : advertisedSize(song, quality.id);
     return size == null ? quality.detail : '${quality.detail} · $size';
   }
 
@@ -258,6 +258,14 @@ class QualityPolicy {
     return AudioQuality.values.where((v) => ids.contains(v.id)).toList();
   }
 
+  static bool hasSharedHiResMetadata(Song song) {
+    if (song.source != MusicSource.wy && song.source != MusicSource.tx) {
+      return false;
+    }
+    final size = advertisedSize(song, 'hires');
+    return size != null && size == advertisedSize(song, 'flac24bit');
+  }
+
   static String initial(Song song, String preference) =>
       attempts(song, preference).firstOrNull ??
       _platformInitial(song, preference);
@@ -281,9 +289,11 @@ Future<PlaybackResource?> loadWithQualityFallback({
   PlaybackCache? cache,
   String scope = '',
   bool respectMetadata = true,
+  bool exactQuality = false,
   Future<PlaybackResource?> Function(String)? serverCache,
   Future<PlaybackResource?> Function(String)? localFile,
   bool localFirst = false,
+  Iterable<String> preferredLocalQualities = const [],
   bool recoverPlaybackConnection = false,
   Future<PlaybackResource> Function(String, List<String>)? resolveFromSources,
   Duration recoveryBudget = const Duration(seconds: 30),
@@ -303,8 +313,13 @@ Future<PlaybackResource?> loadWithQualityFallback({
           e.kind == FailureKind.rateLimited ||
           e.kind == FailureKind.storage);
   void validate(PlaybackResource resource) {
-    if (AudioQuality.find(resource.reportedQuality) != null &&
-        resource.reportedQuality != resource.requestedQuality) {
+    const hiRes = {'hires', 'flac24bit'};
+    final reported = resource.reportedQuality;
+    final requested = resource.requestedQuality;
+    if (reported == 'lossy' ||
+        (AudioQuality.find(reported) != null &&
+            reported != requested &&
+            !(hiRes.contains(reported) && hiRes.contains(requested)))) {
       throw const ApiFailure('音源返回音质与请求不符');
     }
   }
@@ -319,7 +334,9 @@ Future<PlaybackResource?> loadWithQualityFallback({
     working ?? preference,
     respectMetadata: working == null && respectMetadata,
   );
-  final candidates = [?working, ...planned.where((q) => q != working)];
+  final candidates = exactQuality
+      ? [preference]
+      : [?working, ...planned.where((q) => q != working)];
   final checkedLocal = <String>{};
   Future<PlaybackResource?> tryLocal(
     String quality, {
@@ -347,6 +364,12 @@ Future<PlaybackResource?> loadWithQualityFallback({
       if (local != null) return local;
     }
     return null;
+  }
+
+  for (final quality in preferredLocalQualities) {
+    if (!isCurrent()) return null;
+    final local = await tryLocal(quality, remember: false);
+    if (local != null) return local;
   }
 
   if (localFirst && localFile != null) {

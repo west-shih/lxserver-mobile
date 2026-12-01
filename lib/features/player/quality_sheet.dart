@@ -78,7 +78,7 @@ void showQuality(BuildContext context, PlayerController player) {
                       style: TextStyle(color: lxMuted, fontSize: 13),
                     ),
                   ),
-                for (final quality in player.knownQualityOptions)
+                for (final quality in _visibleQualities(player))
                   _qualityTile(player, quality),
                 if (player.unverifiedQualityOptions.isNotEmpty)
                   ExpansionTile(
@@ -106,6 +106,17 @@ void showQuality(BuildContext context, PlayerController player) {
       ),
     ),
   );
+}
+
+Iterable<AudioQuality> _visibleQualities(PlayerController player) {
+  final song = player.current;
+  final options = player.knownQualityOptions;
+  if (song == null || !QualityPolicy.hasSharedHiResMetadata(song)) {
+    return options;
+  }
+  final alias = player.qualityTarget ?? player.reportedQuality;
+  final hidden = alias == 'flac24bit' ? 'hires' : 'flac24bit';
+  return options.where((quality) => quality.id != hidden);
 }
 
 Widget _qualityTile(PlayerController player, AudioQuality quality) {

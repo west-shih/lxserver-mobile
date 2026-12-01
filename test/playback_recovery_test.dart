@@ -75,6 +75,62 @@ void main() {
     hasMoreSources: more,
   );
 
+  test(
+    'An explicit Hi-Res request accepts the equivalent platform tier',
+    () async {
+      final result = await loadWithQualityFallback(
+        song: song,
+        preference: 'hires',
+        exactQuality: true,
+        resolve: (quality) async => PlaybackResource(
+          Uri.parse('https://media.test/audio'),
+          quality,
+          'flac24bit',
+          audioPlatform: MusicSource.kg,
+        ),
+        load: (_) async {},
+        isCurrent: () => true,
+        onAttempt: (_) {},
+      );
+      expect(result?.reportedQuality, 'flac24bit');
+      expect(result?.audioPlatform, MusicSource.kg);
+    },
+  );
+
+  test('A downloaded tier wins over a higher online preference', () async {
+    final events = <String>[];
+    final cache = PlaybackCache();
+    final result = await loadWithQualityFallback(
+      song: song,
+      preference: 'flac',
+      preferredLocalQualities: ['128k'],
+      localFile: (q) async => PlaybackResource(
+        Uri.file('/audio.mp3'),
+        q,
+        q,
+        localFile: true,
+        downloadedFile: true,
+      ),
+      serverCache: (q) async {
+        events.add('server:$q');
+        return null;
+      },
+      resolve: (q) async {
+        events.add('online:$q');
+        return resource(q);
+      },
+      load: (_) async {},
+      isCurrent: () => true,
+      onAttempt: (_) {},
+      cache: cache,
+      scope: 'scope',
+    );
+    expect(result?.downloadedFile, isTrue);
+    expect(result?.requestedQuality, '128k');
+    expect(events, isEmpty);
+    expect(cache.successful('scope', song, preference: 'flac'), isNull);
+  });
+
   test('Reusable URL skips the server cache check and resolver', () async {
     final events = <String>[];
     final cache = PlaybackCache()..success('scope', song, resource('flac'));
@@ -348,16 +404,77 @@ void main() {
     },
   );
   test(
+    'Official server 500 falls back to the same recording and tier',
+    () async {
+      final calls = <String>[];
+      final api = LxApi(
+        client: MockClient((request) async {
+          if (request.method == 'GET') {
+            calls.add('search:${request.url.queryParameters['source']}');
+            return http.Response(
+              jsonEncode({
+                'list': [
+                  {
+                    'songmid': 'live',
+                    'name': 'Fixture (Live)',
+                    'singer': 'Artist',
+                    'interval': '03:43',
+                  },
+                  {
+                    'songmid': 'qq',
+                    'name': 'Fixture',
+                    'singer': 'Artist',
+                    'interval': '03:43',
+                  },
+                ],
+              }),
+              200,
+            );
+          }
+          final body = jsonDecode(request.body) as Map;
+          final info = body['songInfo'] as Map;
+          calls.add('${info['source']}:${info['songmid']}:${body['quality']}');
+          if (info['source'] == 'wy') {
+            return http.Response('{"error":"Cannot resolve music URL"}', 500);
+          }
+          expect(body.containsKey('mobileCrossPlatform'), isFalse);
+          return http.Response(
+            '{"url":"https://media.test/audio","type":"hires"}',
+            200,
+          );
+        }),
+      );
+      addTearDown(api.close);
+      final result = await api.resolvePlayback(
+        session,
+        Song({
+          'songmid': 'wy',
+          'name': 'Fixture',
+          'singer': 'Artist',
+          'interval': '03:43',
+        }, MusicSource.wy),
+        quality: 'flac24bit',
+      );
+      expect(calls, ['wy:wy:flac24bit', 'search:tx', 'tx:qq:hires']);
+      expect(result.requestedQuality, 'flac24bit');
+      expect(result.reportedQuality, 'hires');
+      expect(result.audioPlatform, MusicSource.tx);
+    },
+  );
+
+  test(
     'Resolver sends excluded source IDs and preserves server retry metadata',
     () async {
       final api = LxApi(
         client: MockClient((r) async {
           expect(jsonDecode(r.body)['excludeApiSources'], ['a']);
+          expect(jsonDecode(r.body)['mobileCrossPlatform'], isTrue);
           return http.Response(
             jsonEncode({
               'url': 'https://media.test/audio',
               'type': 'flac',
               'sourceId': 'b',
+              'downloadSource': 'tx',
               'hasMoreSources': true,
             }),
             200,
@@ -372,6 +489,7 @@ void main() {
         excludeApiSources: ['a'],
       );
       expect(result.sourceId, 'b');
+      expect(result.audioPlatform, MusicSource.tx);
       expect(result.hasMoreSources, true);
     },
   );

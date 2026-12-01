@@ -15,6 +15,8 @@ enum MusicSource {
 
   const MusicSource(this.label);
   final String label;
+  static MusicSource? fromCode(Object? code) =>
+      values.where((source) => source.name == code).firstOrNull;
 }
 
 const musicSourceOrder = [
@@ -48,6 +50,10 @@ class ApiFailure implements Exception {
   final bool connectionFailed;
   @override
   String toString() => message;
+}
+
+class _LegacyResolveFailure extends ApiFailure {
+  const _LegacyResolveFailure() : super('当前平台无法解析所选音质');
 }
 
 Uri parseServer(String input) {
@@ -189,6 +195,7 @@ class PlaybackResource {
     this.reportedQuality, {
     this.sourceId,
     this.sourceName,
+    this.audioPlatform,
     this.hasMoreSources = false,
     this.serverCached = false,
     this.localFile = false,
@@ -200,6 +207,7 @@ class PlaybackResource {
   final String? reportedQuality;
   final String? sourceId;
   final String? sourceName;
+  final MusicSource? audioPlatform;
   final bool hasMoreSources;
   final bool serverCached;
   final bool localFile, downloadedFile;
@@ -495,6 +503,16 @@ class LxApi {
       }
       if (response.statusCode < 200 || response.statusCode >= 300) {
         final code = data is Map<String, dynamic> ? data['errorCode'] : null;
+        if (code == 'QUALITY_UNAVAILABLE') {
+          throw const ApiFailure('各平台均未找到可用的所选音质');
+        }
+        if (path == '/api/music/url' &&
+            response.statusCode == 500 &&
+            data is Map &&
+            data['error'] is String &&
+            code != 'NO_AVAILABLE_SOURCE') {
+          throw const _LegacyResolveFailure();
+        }
         if (code == 'NO_AVAILABLE_SOURCE' ||
             code == 'PLATFORM_SOURCE_UNAVAILABLE') {
           throw const ApiFailure(
@@ -721,15 +739,124 @@ class LxApi {
     List<String> excludeApiSources = const [],
   }) async {
     if (!song.isOnline) throw const ApiFailure('这类服务器本地歌曲暂不支持，请在网页端播放');
+    try {
+      final original = await _resolvePlatform(
+        s,
+        song,
+        quality,
+        quality,
+        excludeApiSources,
+      );
+      if (original.reportedQuality != 'lossy') return original;
+    } on _LegacyResolveFailure {
+      if (song.interval.isEmpty || song.singer == '未知歌手') rethrow;
+    }
+    if (song.interval.isEmpty || song.singer == '未知歌手') {
+      throw const _LegacyResolveFailure();
+    }
+
+    final deadline = Stopwatch()..start();
+    const budget = Duration(seconds: 10);
+    for (final platform in const [
+      MusicSource.tx,
+      MusicSource.wy,
+      MusicSource.kg,
+      MusicSource.kw,
+      MusicSource.mg,
+    ].where((source) => source != song.source).take(3)) {
+      final remaining = budget - deadline.elapsed;
+      if (remaining <= Duration.zero) break;
+      try {
+        final page = await search(s, '${song.name} ${song.singer}', platform, 1)
+            .timeout(
+              remaining < const Duration(seconds: 4)
+                  ? remaining
+                  : const Duration(seconds: 4),
+            );
+        final candidate = page.songs
+            .where(
+              (item) => item.source == platform && _sameRecording(song, item),
+            )
+            .firstOrNull;
+        if (candidate == null || deadline.elapsed >= budget) continue;
+        final targetQuality = const {'hires', 'flac24bit'}.contains(quality)
+            ? (platform == MusicSource.wy || platform == MusicSource.tx
+                  ? 'hires'
+                  : 'flac24bit')
+            : quality;
+        final result = await _resolvePlatform(
+          s,
+          candidate,
+          quality,
+          targetQuality,
+          excludeApiSources,
+          allowServerSwitch: false,
+        ).timeout(budget - deadline.elapsed);
+        if (result.reportedQuality == targetQuality ||
+            (const {'hires', 'flac24bit'}.contains(targetQuality) &&
+                const {
+                  'hires',
+                  'flac24bit',
+                }.contains(result.reportedQuality))) {
+          return result;
+        }
+      } on TimeoutException {
+        if (deadline.elapsed >= budget) break;
+      } on ApiFailure catch (e) {
+        if (e.unauthorized ||
+            e.kind == FailureKind.permission ||
+            e.kind == FailureKind.rateLimited ||
+            e.kind == FailureKind.sourceUnavailable) {
+          rethrow;
+        }
+      }
+    }
+    throw const ApiFailure('各平台均未找到可用的所选音质');
+  }
+
+  bool _sameRecording(Song original, Song candidate) {
+    String normalize(String value) =>
+        value.toLowerCase().replaceAll(RegExp(r'[\s（）()\[\]【】·，,._-]+'), '');
+    String artists(String value) =>
+        (value.split(RegExp(r'[、，,&；;|/+]+')).map(normalize).toList()..sort())
+            .join('/');
+    int seconds(String value) {
+      final parts = value.split(':').map(int.tryParse).toList();
+      if (parts.length < 2 ||
+          parts.length > 3 ||
+          parts.any((part) => part == null)) {
+        return 0;
+      }
+      return parts.fold(0, (total, part) => total * 60 + part!);
+    }
+
+    final originalSeconds = seconds(original.interval);
+    final candidateSeconds = seconds(candidate.interval);
+    return originalSeconds > 0 &&
+        candidateSeconds > 0 &&
+        (originalSeconds - candidateSeconds).abs() <= 5 &&
+        normalize(original.name) == normalize(candidate.name) &&
+        artists(original.singer) == artists(candidate.singer);
+  }
+
+  Future<PlaybackResource> _resolvePlatform(
+    Session s,
+    Song song,
+    String requestedQuality,
+    String targetQuality,
+    List<String> excludeApiSources, {
+    bool allowServerSwitch = true,
+  }) async {
     final data = await _requestJson(
       s.server,
       '/api/music/url',
       session: s,
       method: 'POST',
-      timeout: const Duration(seconds: 10),
+      timeout: const Duration(seconds: 20),
       body: {
         'songInfo': song.raw,
-        'quality': quality,
+        'quality': targetQuality,
+        if (allowServerSwitch) 'mobileCrossPlatform': true,
         'enableAutoSwitchApiSource': true,
         'excludeApiSources': excludeApiSources,
       },
@@ -744,12 +871,16 @@ class LxApi {
     }
     return PlaybackResource(
       uri,
-      quality,
+      requestedQuality,
       data['type'] is String ? data['type'] as String : null,
       sourceId: data['sourceId'] is String ? data['sourceId'] as String : null,
       sourceName: data['sourceName'] is String
           ? data['sourceName'] as String
           : null,
+      audioPlatform:
+          MusicSource.fromCode(data['downloadSource']) ??
+          MusicSource.fromCode(data['matchedSource']) ??
+          (!allowServerSwitch ? song.source : null),
       hasMoreSources: data['hasMoreSources'] == true,
     );
   }
@@ -814,7 +945,13 @@ class LxApi {
           uri.hasFragment) {
         return null;
       }
-      return PlaybackResource(uri, quality, quality, serverCached: true);
+      return PlaybackResource(
+        uri,
+        quality,
+        quality,
+        serverCached: true,
+        audioPlatform: MusicSource.fromCode(value['downloadSource']),
+      );
     } on ApiFailure catch (e) {
       if (e.unauthorized || e.kind == FailureKind.permission) rethrow;
       return null; // Old servers, cache misses and unavailable cache storage don't prevent streaming.

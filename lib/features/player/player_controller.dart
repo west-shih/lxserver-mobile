@@ -91,6 +91,10 @@ class PlayerController extends ChangeNotifier {
     if (reportedQuality == null) {
       qualityNotice = '已请求${AudioQuality.labelOf(requestedQuality)}，服务器未确认音质';
     }
+    final platform = resource.audioPlatform;
+    if (platform != null && platform != song?.source) {
+      qualityNotice = [?qualityNotice, '音频来自${platform.label}'].join(' · ');
+    }
   }
 
   AudioPlayer? _audio;
@@ -290,8 +294,22 @@ class PlayerController extends ChangeNotifier {
     try {
       await audio.stop();
       await localMedia?.releasePlayback();
+      final folders = localMedia?.folders(song);
+      final downloads =
+          folders?.entries
+              .where((entry) => entry.value == LocalLyricsKind.download.folder)
+              .map((entry) => entry.key)
+              .toSet() ??
+          <String>{};
       final resource = await loadWithQualityFallback(
         recoverPlaybackConnection: true,
+        preferredLocalQualities: quality == null
+            ? {
+                preferredQuality,
+                ...QualityPolicy.priority,
+                ...downloads,
+              }.where(downloads.contains)
+            : const [],
         localFile: (q) =>
             localMedia?.localResource(session, song, q) ?? Future.value(),
         serverCache: (quality) => api.cachedPlayback(session, song, quality),
@@ -413,6 +431,7 @@ class PlayerController extends ChangeNotifier {
         cache: remember ? cache : null,
         scope: cacheScope,
         respectMetadata: false,
+        exactQuality: !remember,
         song: song,
         preference: value,
         resolve: (quality) =>

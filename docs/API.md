@@ -48,7 +48,9 @@ QQ 评论 SDK 的 getSongId 优先直接使用 songId，否则用 songmid 查询
 | GET /api/user/auth/verify | x-user-token；返回 valid、username 等；valid=false 清理本地会话并回登录页 |
 | POST /api/user/logout | x-user-token；服务端删除内存 Session Token；客户端同时清理本地会话并停止播放 |
 | GET /api/music/search | name/source/type=song/page/limit=20；读取对象 list 与 hasMore；平台值 kw/kg/tx/wy/mg，分别为酷我/酷狗/QQ/网易/咪咕 |
-| POST /api/music/url | x-user-token + x-user-name；JSON songInfo（保留搜索结果原始字段）、quality=所选音质 ID、enableAutoSwitchApiSource=true；响应读取 url 与 type（服务器音质标注） |
+| POST /api/music/url | x-user-token + x-user-name；JSON songInfo（保留搜索结果原始字段）、quality=所选音质 ID、enableAutoSwitchApiSource=true、mobileCrossPlatform=true；支持该参数的 Custom 服务端按原平台、其他平台同档的顺序解析。响应读取 url、type 和 downloadSource，后者缺失时可读 matchedSource。HTTP 422 / QUALITY_UNAVAILABLE 表示所有已尝试平台均无法解析该档，客户端按入口决定是否尝试低档。旧服务端忽略新增参数时仍可使用原平台解析。 |
+
+官方 v2.2.1 的 URL 接口返回旧式解析失败 JSON（HTTP 500）或标注 `lossy` 时，Mobile 用现有歌曲搜索按歌名、歌手和时长找其他平台版本，最多查三个平台。匹配后通过同一 URL 接口请求同档，按目标平台转换 Hi-Res 音质码。登录、限流和全局未配置音源错误直接反馈。服务端返回 `QUALITY_UNAVAILABLE` 时已完成服务端换源尝试，Mobile 不重复搜索。
 | GET /api/music/cache/check | 用户 Token/name；name/singer/source/songmid/songId/quality/exactQuality=1；仅使用 exists=true、非 isCollision、quality 精确匹配的文件；只接受同服务器 /api/music/cache/file/ 地址。基线服务端对明确未命中返回 exists=false，客户端短时复用该结果；旧版 404 或缓存服务失败继续在线解析 |
 
 - 用户 Token 是内存会话，重启或过期后需重新登录；不保存密码做静默重登。
